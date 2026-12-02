@@ -2,20 +2,29 @@ import { getRayfinClient } from "@/lib/rayfin-client";
 
 const BASE64_CHUNK_SIZE = 3000;
 const MAX_PARALLEL_SAVED_CHUNK_QUERIES = 2;
+const SAVED_CHUNK_PAGE_SIZE = 100;
 
 async function mapWithConcurrency<T, TResult>(
     items: T[],
     mapper: (item: T) => Promise<TResult>,
     concurrency: number,
+    signal?: AbortSignal,
 ): Promise<TResult[]> {
     const results: TResult[] = [];
     let nextIndex = 0;
+    let failed = false;
 
     async function worker(): Promise<void> {
-        while (nextIndex < items.length) {
+        while (!failed && nextIndex < items.length) {
+            signal?.throwIfAborted();
             const currentIndex = nextIndex;
             nextIndex += 1;
-            results[currentIndex] = await mapper(items[currentIndex]);
+            try {
+                results[currentIndex] = await mapper(items[currentIndex]);
+            } catch (error) {
+                failed = true;
+                throw error;
+            }
         }
     }
 
@@ -82,11 +91,6 @@ export function splitBase64IntoChunks(base64Payload: string): string[] {
 function decodedByteLength(base64Payload: string): number {
     const binary = atob(base64Payload);
     return binary.length;
-}
-
-function expectedSavedChunkCount(imagePayloadLength: number): number {
-    const base64Length = Math.ceil(imagePayloadLength / 3) * 4;
-    return Math.ceil(base64Length / BASE64_CHUNK_SIZE);
 }
 
 export interface SavedSnapshotChunkRecord {
@@ -214,7 +218,8 @@ export async function deleteSavedSnapshot(snapshotId: string, userId: string): P
     }
 }
 
-export async function listSavedSnapshots(userId: string): Promise<SavedSnapshotRecord[]> {
+export async function listSavedSnapshots(userId: string, signal?: AbortSignal): Promise<SavedSnapshotRecord[]> {
+    signal?.throwIfAborted();
     const client = getRayfinClient();
     const entries = await client.data.SavedSnapshotEntry
         .select([
@@ -237,38 +242,40 @@ export async function listSavedSnapshots(userId: string): Promise<SavedSnapshotR
         .orderBy({ addedAt: "desc" })
         .execute();
 
-    const snapshots = await Promise.all(
-        entries.map(async (entry) => {
-            const expectedChunkCount = expectedSavedChunkCount(Number(entry.imagePayloadLength ?? 0));
-            const chunks = await mapWithConcurrency(
-                Array.from({ length: expectedChunkCount }, (_, chunkIndex) => chunkIndex),
-                async (chunkIndex) => {
-                    const matchingChunks = await client.data.SavedSnapshotChunk
-                        .select(["chunkIndex", "chunkBase64"])
-                        .where({
-                            user_id: { eq: userId },
-                            savedSnapshotEntry_id: { eq: entry.id },
-                            chunkIndex: { eq: chunkIndex },
-                        })
-                        .execute();
-
-                    return matchingChunks[0] ?? {
-                        chunkIndex,
-                        chunkBase64: "",
-                    };
-                },
-                MAX_PARALLEL_SAVED_CHUNK_QUERIES,
-            );
+    signal?.throwIfAborted();
+    const snapshots = await mapWithConcurrency(
+        entries,
+        async (entry) => {
+            const chunks: SavedSnapshotChunkRecord[] = [];
+            let cursor: string | undefined;
+            do {
+                signal?.throwIfAborted();
+                let query = client.data.SavedSnapshotChunk
+                    .select(["chunkIndex", "chunkBase64"])
+                    .where({
+                        user_id: { eq: userId },
+                        savedSnapshotEntry_id: { eq: entry.id },
+                    })
+                    .orderBy({ chunkIndex: "asc" })
+                    .first(SAVED_CHUNK_PAGE_SIZE);
+                if (cursor) query = query.after(cursor);
+                const page = await query.executePaginated();
+                chunks.push(...page.items.map((chunk) => ({
+                    chunkIndex: Number(chunk.chunkIndex),
+                    chunkBase64: String(chunk.chunkBase64 ?? ""),
+                })));
+                if (page.hasNextPage && (!page.endCursor || page.endCursor === cursor)) {
+                    throw new Error("Cannot load saved snapshot chunks: invalid pagination cursor.");
+                }
+                cursor = page.hasNextPage ? page.endCursor : undefined;
+            } while (cursor);
 
             let imagePayloadBase64 = "";
             let payloadError: string | undefined;
 
             try {
                 imagePayloadBase64 = reassembleSnapshotChunks(
-                    chunks.map((chunk) => ({
-                        chunkIndex: Number(chunk.chunkIndex),
-                        chunkBase64: String(chunk.chunkBase64 ?? ""),
-                    })),
+                    chunks,
                     Number(entry.imagePayloadLength ?? 0),
                 );
             } catch (err) {
@@ -297,7 +304,9 @@ export async function listSavedSnapshots(userId: string): Promise<SavedSnapshotR
                 addedByEmail: entry.addedByEmail ? String(entry.addedByEmail) : undefined,
                 addedAt: String(entry.addedAt),
             } satisfies SavedSnapshotRecord;
-        }),
+        },
+        MAX_PARALLEL_SAVED_CHUNK_QUERIES,
+        signal,
     );
 
     return snapshots;

@@ -8,9 +8,13 @@
 import { createRoot } from 'react-dom/client';
 import { bootstrapAuth } from './services/rayfin-auth.service';
 import Root from './Root';
+import { ErrorFallback } from './ErrorFallback';
 
 import "./global.css"
 
-const rayfinAuthService = bootstrapAuth();
-
-createRoot(document.getElementById('root')!).render(<Root rayfinAuthService={rayfinAuthService} />)
+const root = createRoot(document.getElementById('root')!);
+root.render(<div className="flex min-h-screen items-center justify-center bg-background text-foreground">Connecting to Fabric...</div>);
+void bootstrapAuth().then(
+    (rayfinAuthService) => root.render(<Root rayfinAuthService={rayfinAuthService} />),
+    (error: unknown) => root.render(<ErrorFallback error={error} resetErrorBoundary={() => window.location.reload()} />),
+);

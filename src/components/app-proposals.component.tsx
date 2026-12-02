@@ -2,12 +2,15 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Check, X } from "lucide-react";
 
 import { useAuth } from "@/hooks/auth.context";
+import { describeRayfinError } from "@/lib/rayfin-client";
 import {
     completeAppProposal,
     createAppProposal,
     declineAppProposal,
     deleteAppProposal,
     listAppProposals,
+    implementAppProposal,
+    undoImplementAppProposal,
     undoCompleteAppProposal,
     undoDeclineAppProposal,
     type AppProposalRecord,
@@ -50,6 +53,10 @@ function buildProposalSearchText(item: AppProposalRecord): string {
         item.completedAt ?? "",
         item.completedByName ?? "",
         item.completedByEmail ?? "",
+        item.implemented ? "implemented" : "",
+        item.implementedAt ?? "",
+        item.implementedByName ?? "",
+        item.implementedByEmail ?? "",
     ].map(normalizeSearchText).join(" ");
 }
 
@@ -67,6 +74,9 @@ export function AppProposals() {
     const [proposalTitle, setProposalTitle] = useState("");
     const [proposalDescription, setProposalDescription] = useState("");
     const [hideResolved, setHideResolved] = useState(false);
+    const [hideImplemented, setHideImplemented] = useState(false);
+    const [pageSize, setPageSize] = useState<number | "all">(5);
+    const [page, setPage] = useState(1);
     const [searchText, setSearchText] = useState("");
     const [selectedPriorities, setSelectedPriorities] = useState<Record<ProposalPriority, boolean>>({
         low: true,
@@ -87,7 +97,7 @@ export function AppProposals() {
             const items = await listAppProposals(currentUserId);
             setProposals(items);
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "load proposals");
             setProposalError(message);
         } finally {
             setIsLoading(false);
@@ -104,6 +114,9 @@ export function AppProposals() {
         const search = searchText.trim().toLowerCase();
 
         return proposals.filter((proposal) => {
+            if (hideImplemented && proposal.implemented) {
+                return false;
+            }
             if (hideResolved && (proposal.completed || proposal.declined)) {
                 return false;
             }
@@ -118,9 +131,16 @@ export function AppProposals() {
 
             return buildProposalSearchText(proposal).includes(search);
         });
-    }, [hideResolved, proposals, searchText, selectedPriorities]);
+    }, [hideImplemented, hideResolved, proposals, searchText, selectedPriorities]);
+
+    const itemsPerPage = pageSize === "all" ? Math.max(1, filteredProposals.length) : pageSize;
+    const pageCount = Math.max(1, Math.ceil(filteredProposals.length / itemsPerPage));
+    const currentPage = Math.min(page, pageCount);
+    const pageStart = (currentPage - 1) * itemsPerPage;
+    const pagedProposals = filteredProposals.slice(pageStart, pageStart + itemsPerPage);
 
     function togglePriorityFilter(priority: ProposalPriority, enabled: boolean): void {
+        setPage(1);
         setSelectedPriorities((current) => {
             const next = {
                 ...current,
@@ -169,7 +189,7 @@ export function AppProposals() {
             setProposalDescription("");
             await refreshProposals();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "submit the proposal");
             setProposalError(message);
         } finally {
             setIsSubmitting(false);
@@ -195,7 +215,7 @@ export function AppProposals() {
 
             await refreshProposals();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "complete the proposal");
             setProposalError(message);
         } finally {
             setIsLoading(false);
@@ -219,7 +239,7 @@ export function AppProposals() {
 
             await refreshProposals();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "reopen the proposal");
             setProposalError(message);
         } finally {
             setIsLoading(false);
@@ -244,7 +264,7 @@ export function AppProposals() {
             });
             await refreshProposals();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "decline the proposal");
             setProposalError(message);
         } finally {
             setIsLoading(false);
@@ -264,8 +284,34 @@ export function AppProposals() {
             await undoDeclineAppProposal({ id: proposalId, userId: currentUserId });
             await refreshProposals();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "reopen the declined proposal");
             setProposalError(message);
+        } finally {
+            setIsLoading(false);
+        }
+    }
+
+    async function handleImplementation(proposal: AppProposalRecord): Promise<void> {
+        if (!currentUserId) {
+            setProposalError("Cannot update implementation because user identity is missing.");
+            return;
+        }
+        setIsLoading(true);
+        setProposalError(null);
+        try {
+            if (proposal.implemented) {
+                await undoImplementAppProposal({ id: proposal.id, userId: currentUserId });
+            } else {
+                await implementAppProposal({
+                    id: proposal.id,
+                    userId: currentUserId,
+                    implementedByName: currentUserDisplayName,
+                    implementedByEmail: currentUserEmail,
+                });
+            }
+            await refreshProposals();
+        } catch (err) {
+            setProposalError(describeRayfinError(err, "update proposal implementation"));
         } finally {
             setIsLoading(false);
         }
@@ -291,7 +337,7 @@ export function AppProposals() {
 
             await refreshProposals();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "delete the proposal");
             setProposalError(message);
         } finally {
             setIsLoading(false);
@@ -316,7 +362,7 @@ export function AppProposals() {
                 <div className="mb-500 rounded-xl border bg-card p-500">
                     <h2 className="text-500 font-semibold text-foreground">App Proposals</h2>
                     <p className="mt-100 text-200 text-muted-foreground">
-                        Log feature ideas with a timestamp and your identity, then mark them complete when they are done.
+                        Log feature ideas, approve or decline them, and mark approved proposals as implemented.
                     </p>
                 </div>
 
@@ -377,7 +423,10 @@ export function AppProposals() {
                                 <span className="font-semibold text-foreground">Search all fields</span>
                                 <input
                                     value={searchText}
-                                    onChange={(event) => setSearchText(event.target.value)}
+                                    onChange={(event) => {
+                                        setSearchText(event.target.value);
+                                        setPage(1);
+                                    }}
                                     placeholder="Search title, description, user, dates, status..."
                                     className="rounded-lg border bg-background px-300 py-200 text-200 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 />
@@ -420,11 +469,49 @@ export function AppProposals() {
                                 <input
                                     type="checkbox"
                                     checked={hideResolved}
-                                    onChange={(event) => setHideResolved(event.target.checked)}
+                                    onChange={(event) => {
+                                        setHideResolved(event.target.checked);
+                                        setPage(1);
+                                    }}
                                     className="h-4 w-4"
                                 />
                                 Hide resolved proposals
                             </label>
+
+                            <label className="flex items-center gap-200 text-200 text-muted-foreground">
+                                <input
+                                    type="checkbox"
+                                    checked={hideImplemented}
+                                    onChange={(event) => {
+                                        setHideImplemented(event.target.checked);
+                                        setPage(1);
+                                    }}
+                                    className="icon-size-200"
+                                />
+                                Hide implemented proposals
+                            </label>
+
+                            <fieldset className="space-y-100 text-200 text-muted-foreground">
+                                <legend className="font-semibold text-foreground">Items per page</legend>
+                                <div className="inline-flex rounded-lg border border-border bg-background p-100" role="group" aria-label="Items per page">
+                                    {([5, 10, 15, 20, "all"] as const).map((size) => (
+                                        <button
+                                            key={size}
+                                            type="button"
+                                            aria-pressed={pageSize === size}
+                                            onClick={() => {
+                                                setPageSize(size);
+                                                setPage(1);
+                                            }}
+                                            className={pageSize === size
+                                                ? "rounded-md bg-foreground px-200 py-100 text-200 font-semibold text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                : "rounded-md px-200 py-100 text-200 font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"}
+                                        >
+                                            {size === "all" ? "All" : size}
+                                        </button>
+                                    ))}
+                                </div>
+                            </fieldset>
 
                             <div className="rounded-lg border border-border bg-muted/30 p-300 text-200 text-muted-foreground">
                                 <p><span className="font-semibold text-foreground">Total:</span> {proposals.length}</p>
@@ -446,7 +533,7 @@ export function AppProposals() {
                     </div>
                 ) : null}
 
-                {!isLoading && proposals.length === 0 ? (
+                {!isLoading && !proposalError && proposals.length === 0 ? (
                     <div className="rounded-xl border bg-card p-500 text-300 text-muted-foreground">
                         No proposals have been logged yet.
                     </div>
@@ -460,7 +547,7 @@ export function AppProposals() {
 
                 {filteredProposals.length > 0 ? (
                     <div className="space-y-400">
-                        {filteredProposals.map((proposal) => (
+                        {pagedProposals.map((proposal) => (
                             <article key={proposal.id} className="rounded-xl border bg-card p-400">
                                 <div className="flex flex-wrap items-start justify-between gap-300">
                                     <div className="space-y-100">
@@ -468,6 +555,11 @@ export function AppProposals() {
                                         <p className="text-200 text-muted-foreground">{proposal.description}</p>
                                     </div>
                                     <div className="flex flex-col items-end gap-100">
+                                        {proposal.implemented ? (
+                                            <div className="rounded-full bg-primary px-200 py-100 text-200 font-semibold text-primary-foreground">
+                                                Implemented
+                                            </div>
+                                        ) : null}
                                         <div className={proposal.completed
                                             ? "rounded-full bg-emerald-100 px-200 py-100 text-100 font-semibold text-emerald-900"
                                             : proposal.declined
@@ -496,6 +588,12 @@ export function AppProposals() {
                                             <p><span className="font-semibold">Declined by:</span> {proposal.declinedByName || "-"}</p>
                                         </>
                                     ) : null}
+                                    {proposal.implemented ? (
+                                        <>
+                                            <p><span className="font-semibold">Implemented at:</span> {proposal.implementedAt ? formatUtc(proposal.implementedAt) : "-"}</p>
+                                            <p><span className="font-semibold">Implemented by:</span> {proposal.implementedByName || "-"}</p>
+                                        </>
+                                    ) : null}
                                 </div>
 
                                 <div className="mt-300 flex flex-wrap gap-200">
@@ -521,6 +619,7 @@ export function AppProposals() {
                                     ) : proposal.completed ? (
                                         <button
                                             type="button"
+                                            disabled={isLoading}
                                             onClick={() => void handleUndoCompleted(proposal.id)}
                                             className="rounded-md border border-border bg-background px-300 py-200 text-200 font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                         >
@@ -535,6 +634,16 @@ export function AppProposals() {
                                             Undo Decline
                                         </button>
                                     )}
+                                    {proposal.completed ? (
+                                        <button
+                                            type="button"
+                                            disabled={isLoading}
+                                            onClick={() => void handleImplementation(proposal)}
+                                            className="rounded-md border border-primary bg-primary px-300 py-200 text-200 font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                        >
+                                            {proposal.implemented ? "Undo Implementation" : "Mark Implemented"}
+                                        </button>
+                                    ) : null}
                                     <button
                                         type="button"
                                         onClick={() => void handleDeleteProposal(proposal.id)}
@@ -546,6 +655,32 @@ export function AppProposals() {
                             </article>
                         ))}
                     </div>
+                ) : null}
+                {filteredProposals.length > 0 ? (
+                    <nav aria-label="Proposal pagination" className="mt-400 flex flex-wrap items-center justify-between gap-300 rounded-xl border bg-card p-300">
+                        <p className="text-200 text-muted-foreground">
+                            Showing {pageStart + 1} - {Math.min(pageStart + itemsPerPage, filteredProposals.length)} of {filteredProposals.length}
+                        </p>
+                        <div className="flex items-center gap-200">
+                            <button
+                                type="button"
+                                disabled={currentPage <= 1}
+                                onClick={() => setPage(currentPage - 1)}
+                                className="rounded-md border border-border bg-background px-300 py-100 text-200 font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                Previous
+                            </button>
+                            <span className="text-200 text-muted-foreground">Page {currentPage} of {pageCount}</span>
+                            <button
+                                type="button"
+                                disabled={currentPage >= pageCount}
+                                onClick={() => setPage(currentPage + 1)}
+                                className="rounded-md border border-border bg-background px-300 py-100 text-200 font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </nav>
                 ) : null}
             </section>
         </main>

@@ -17,6 +17,7 @@ import {
     saveSnapshot,
     type SavedSnapshotRecord,
 } from "@/services/saved-snapshot.service";
+import { describeRayfinError } from "@/lib/rayfin-client";
 
 interface SnapshotRow {
     cameraId: string;
@@ -1016,7 +1017,7 @@ export function SnapshotGallery({ viewMode }: SnapshotGalleryProps) {
     const currentUserId = session?.user?.id ?? "";
     const currentUserDisplayName = session?.user?.email ?? "Unknown";
 
-    const refreshSavedSnapshots = useCallback(async (): Promise<void> => {
+    const refreshSavedSnapshots = useCallback(async (signal?: AbortSignal): Promise<void> => {
         if (!currentUserId) {
             setSavedSnapshots([]);
             return;
@@ -1026,21 +1027,23 @@ export function SnapshotGallery({ viewMode }: SnapshotGalleryProps) {
         setSavedError(null);
 
         try {
-            const saved = await listSavedSnapshots(currentUserId);
-            setSavedSnapshots(saved);
+            const saved = await listSavedSnapshots(currentUserId, signal);
+            if (!signal?.aborted) setSavedSnapshots(saved);
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            setSavedError(message);
+            if (!signal?.aborted) setSavedError(describeRayfinError(err, "load saved snapshots"));
         } finally {
-            setIsSavedLoading(false);
+            if (!signal?.aborted) setIsSavedLoading(false);
         }
     }, [currentUserId]);
 
     useEffect(() => {
+        if (viewMode !== "saved") return;
+        const controller = new AbortController();
         // Async saved-record loading intentionally updates state from this effect.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        void refreshSavedSnapshots();
-    }, [currentUserId, refreshSavedSnapshots]);
+        void refreshSavedSnapshots(controller.signal);
+        return () => controller.abort();
+    }, [viewMode, refreshSavedSnapshots]);
 
     const savedCameraOptions = useMemo(() => {
         const uniqueCameraIds = new Set(
@@ -1220,7 +1223,7 @@ export function SnapshotGallery({ viewMode }: SnapshotGalleryProps) {
             setSavedSnapshots((current) => current.filter((saved) => saved.id !== item.id));
             setSelectedSavedSnapshot((current) => current?.id === item.id ? null : current);
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "delete the saved snapshot");
             setSavedError(message);
         } finally {
             setIsSavedLoading(false);
@@ -1258,10 +1261,10 @@ export function SnapshotGallery({ viewMode }: SnapshotGalleryProps) {
                 userId: currentUserId,
             });
 
-            await refreshSavedSnapshots();
+            if (viewMode === "saved") await refreshSavedSnapshots();
             closeDetails();
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = describeRayfinError(err, "save the snapshot");
             setPayloadError(message);
         } finally {
             setIsSaving(false);
@@ -1746,7 +1749,7 @@ export function SnapshotGallery({ viewMode }: SnapshotGalleryProps) {
                         </div>
                     ) : null}
 
-                    {!isSavedLoading && savedSnapshots.length === 0 ? (
+                    {!isSavedLoading && !savedError && savedSnapshots.length === 0 ? (
                         <div className="rounded-xl border bg-card p-400 text-200 text-muted-foreground">
                             No saved images yet. Open a camera image and save it with your note.
                         </div>

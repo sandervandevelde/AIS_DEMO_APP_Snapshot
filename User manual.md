@@ -79,12 +79,15 @@ You will see:
 
 1. Proposal entry form
 2. Priority selector
-3. Search across proposal fields, identity, dates, and open, approved, or declined status
+3. Search across proposal fields, identity, dates, and open, approved, declined, or implemented status
 4. Multi-priority filters
 5. Hide resolved toggle
 6. Total and visible item counts
 7. Open, approved, and declined proposal cards
 8. Approve or decline open proposals, reopen resolved proposals, and delete actions
+9. Mark approved proposals implemented or undo implementation
+10. Hide implemented toggle (implemented proposals are shown by default)
+11. Items per page: 5, 10, 15, 20, or All, with Previous and Next controls
 
 ## 4. Live Monitoring Features
 
@@ -285,17 +288,20 @@ If payload validation fails:
 
 ## 13. App Proposals
 
-The proposals tab is used to collect future feature ideas and track whether they are approved or declined.
+The proposals tab is used to collect future feature ideas and track approval, decline, and implementation.
 
 1. Create a proposal with a title, description, and low, medium, or high priority.
 2. The signed-in identity and submission time are added automatically.
 3. Filter the visible list by one or more priority levels.
-4. Search title, description, priority, identity, dates, and open, approved, or declined status.
+4. Search title, description, priority, identity, dates, and open, approved, declined, or implemented status.
 5. Hide resolved proposals to focus on the active backlog.
 6. Review total and currently visible proposal counts.
 7. Approve or decline open proposals. The decision, timestamp, and signed-in reviewer are recorded.
 8. Undo approval or decline to reopen a proposal.
 9. Delete proposals after confirmation.
+10. Mark an approved proposal implemented. The implementation timestamp and signed-in identity are recorded. Undo Implementation keeps the proposal approved; Undo Approval reopens it and also clears its implementation.
+11. Implemented proposals are shown by default. Select Hide implemented proposals to hide them, or clear it to reveal them. Hide resolved also hides them because they are approved.
+12. Choose 5, 10, 15, 20, or All items per page (default 5), and navigate with Previous and Next. Changing filters or page size returns to page 1. Removing items keeps the current page within the available range.
 
 ## 14. Recommended Workflow
 

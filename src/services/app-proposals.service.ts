@@ -25,6 +25,10 @@ export interface AppProposalRecord {
     declinedAt?: string;
     declinedByName?: string;
     declinedByEmail?: string;
+    implemented: boolean;
+    implementedAt?: string;
+    implementedByName?: string;
+    implementedByEmail?: string;
 }
 
 export interface CompleteAppProposalInput {
@@ -51,13 +55,27 @@ export interface DeleteAppProposalInput {
     userId: string;
 }
 
+export interface ImplementAppProposalInput {
+    id: string;
+    implementedByName: string;
+    implementedByEmail?: string;
+    userId: string;
+}
+
+const notImplemented = {
+    implemented: false,
+    implementedAt: null,
+    implementedByName: null,
+    implementedByEmail: null,
+};
+
 function normalizeText(value: unknown): string {
     return String(value ?? "").trim();
 }
 
 export async function listAppProposals(userId: string): Promise<AppProposalRecord[]> {
     const client = getRayfinClient();
-    const entries = await client.data.AppProposalEntry
+    let query = client.data.AppProposalEntry
         .select([
             "id",
             "priority",
@@ -74,10 +92,27 @@ export async function listAppProposals(userId: string): Promise<AppProposalRecor
             "declinedAt",
             "declinedByName",
             "declinedByEmail",
+            "implemented",
+            "implementedAt",
+            "implementedByName",
+            "implementedByEmail",
         ])
         .where({ user_id: { eq: userId } })
-        .orderBy({ completed: "asc", priority: "desc", proposedAt: "desc" })
-        .execute();
+        .orderBy({ completed: "asc", priority: "desc", proposedAt: "desc", id: "asc" })
+        .first(100);
+
+    const entries: Record<string, unknown>[] = [];
+    const seenCursors = new Set<string>();
+    while (true) {
+        const page = await query.executePaginated();
+        entries.push(...page.items);
+        if (!page.hasNextPage) break;
+        if (!page.endCursor || seenCursors.has(page.endCursor)) {
+            throw new Error("Could not load all proposals: invalid pagination cursor.");
+        }
+        seenCursors.add(page.endCursor);
+        query = query.after(page.endCursor);
+    }
 
     return entries.map((entry) => ({
         id: String(entry.id),
@@ -95,6 +130,10 @@ export async function listAppProposals(userId: string): Promise<AppProposalRecor
         declinedAt: entry.declinedAt ? String(entry.declinedAt) : undefined,
         declinedByName: entry.declinedByName ? String(entry.declinedByName) : undefined,
         declinedByEmail: entry.declinedByEmail ? String(entry.declinedByEmail) : undefined,
+        implemented: Boolean(entry.implemented),
+        implementedAt: entry.implementedAt ? String(entry.implementedAt) : undefined,
+        implementedByName: entry.implementedByName ? String(entry.implementedByName) : undefined,
+        implementedByEmail: entry.implementedByEmail ? String(entry.implementedByEmail) : undefined,
     } satisfies AppProposalRecord));
 }
 
@@ -116,6 +155,7 @@ export async function createAppProposal(input: CreateAppProposalInput): Promise<
         declinedByName: null,
         declinedByEmail: null,
         user_id: input.userId,
+        ...notImplemented,
     });
 }
 
@@ -141,6 +181,7 @@ export async function undoCompleteAppProposal(input: UndoCompleteAppProposalInpu
     await client.data.AppProposalEntry.update(
         { id: input.id },
         {
+            ...notImplemented,
             completed: false,
             completedAt: null,
             completedByName: null,
@@ -158,6 +199,7 @@ export async function declineAppProposal(input: DeclineAppProposalInput): Promis
     await client.data.AppProposalEntry.update(
         { id: input.id },
         {
+            ...notImplemented,
             completed: false,
             completedAt: null,
             completedByName: null,
@@ -186,4 +228,29 @@ export async function undoDeclineAppProposal(input: UndoCompleteAppProposalInput
 export async function deleteAppProposal(input: DeleteAppProposalInput): Promise<void> {
     const client = getRayfinClient();
     await client.data.AppProposalEntry.delete({ id: input.id });
+}
+
+export async function implementAppProposal(input: ImplementAppProposalInput): Promise<void> {
+    const client = getRayfinClient();
+    const [proposal] = await client.data.AppProposalEntry
+        .select(["completed", "declined"])
+        .where({ id: { eq: input.id }, user_id: { eq: input.userId } })
+        .first(1)
+        .execute();
+    if (!proposal || !proposal.completed || proposal.declined) {
+        throw new Error("Only approved proposals can be marked as implemented. Refresh the list and try again.");
+    }
+    await client.data.AppProposalEntry.update(
+        { id: input.id },
+        {
+            implemented: true,
+            implementedAt: new Date(),
+            implementedByName: normalizeText(input.implementedByName),
+            implementedByEmail: input.implementedByEmail || null,
+        },
+    );
+}
+
+export async function undoImplementAppProposal(input: UndoCompleteAppProposalInput): Promise<void> {
+    await getRayfinClient().data.AppProposalEntry.update({ id: input.id }, notImplemented);
 }

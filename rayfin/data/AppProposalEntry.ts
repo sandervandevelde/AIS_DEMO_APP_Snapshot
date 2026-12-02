@@ -47,6 +47,18 @@ export class AppProposalEntry {
     @text({ optional: true, max: 320 })
     completedByEmail?: string;
 
+    @boolean({ optional: true })
+    implemented?: boolean;
+
+    @date({ optional: true })
+    implementedAt?: Date;
+
+    @text({ optional: true, max: 200 })
+    implementedByName?: string;
+
+    @text({ optional: true, max: 320 })
+    implementedByEmail?: string;
+
     @text({ max: 200 })
     user_id!: string;
 }

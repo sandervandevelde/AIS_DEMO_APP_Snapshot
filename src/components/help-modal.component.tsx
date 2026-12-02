@@ -140,6 +140,9 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                                 <li>Total and visible item counts</li>
                                 <li>Open, approved, and declined proposal cards</li>
                                 <li>Approve or decline open proposals, reopen resolved proposals, and delete actions</li>
+                                <li>Mark approved proposals implemented or undo implementation</li>
+                                <li>Hide implemented toggle (implemented proposals are shown by default)</li>
+                                <li>Items per page: 5, 10, 15, 20, or All, with Previous and Next controls</li>
                             </ol>
                         </div>
                     </section>
@@ -371,7 +374,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
 
                     <section className="space-y-200">
                         <SectionTitle>13. App Proposals</SectionTitle>
-                        <p>The proposals tab is used to collect future feature ideas and track whether they are approved or declined.</p>
+                        <p>The proposals tab is used to collect future feature ideas and track approval, decline, and implementation.</p>
                         <ol className="list-decimal space-y-100 pl-500 text-foreground">
                             <li>Create a proposal with a title, description, and priority.</li>
                             <li>Filter the visible list by selecting one or more priority levels.</li>
@@ -379,6 +382,9 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                             <li>Undo approval or decline to reopen the proposal.</li>
                             <li>Delete proposal items you no longer want to keep.</li>
                             <li>Use search and hide-resolved to focus on the active backlog.</li>
+                            <li>Mark an approved proposal implemented to record the implementation timestamp and signed-in identity. Undo Implementation keeps it approved; Undo Approval reopens it and clears its implementation.</li>
+                            <li>Implemented proposals are shown by default. Select Hide implemented proposals to hide them, or clear it to reveal them. Hide resolved also hides implemented proposals because they are approved.</li>
+                            <li>Choose 5, 10, 15, 20, or All items per page (default 5), then use Previous and Next. Changing filters or page size returns to page 1; removing items keeps the current page within the available range.</li>
                         </ol>
                     </section>
 

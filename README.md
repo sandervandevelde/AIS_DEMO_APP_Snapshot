@@ -85,6 +85,10 @@ This solution is implemented as a Fabric App with Rayfin as the application data
 
 In practice, this pairing gives the app a strong split of responsibilities: Fabric for analytics and operational telemetry context, and Rayfin for secure transactional app data and lifecycle management.
 
+The app loads its Rayfin API and Fabric authentication coordinates from the deployed `rayfin.config.json`, falling back to Vite environment variables for local development. If saved snapshots or proposals cannot be loaded, check the displayed backend origin, browser console for network or CORS errors, and the Rayfin deployment's health with `npx rayfin up status`. A browser fetch failure alone does not identify whether the network, browser policy, or backend caused it.
+
+Saved snapshot images are loaded only when their view is opened. Image chunks are read in pages with limited concurrency to avoid overwhelming the Rayfin backend.
+
 ## In Short
 
 Vibration Alert Triage turns raw vibration event streams into actionable operational decisions, pairing live observability with structured evidence capture and continuous product feedback.

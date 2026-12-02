@@ -11,7 +11,7 @@ import {
     initEmbeddedAuth as sdkInitEmbeddedAuth,
     type FabricAuthOptions,
 } from "@microsoft/rayfin-auth-provider-fabric";
-import { getRayfinClient } from "@/lib/rayfin-client";
+import { initializeRayfinClient } from "@/lib/rayfin-client";
 
 export interface IAuthService {
     /**
@@ -26,11 +26,8 @@ export interface IAuthService {
 /**
  * Read `VITE_*` env vars and construct the auth service used by the app.
  *
- * Called from `main.tsx` at module init — **before** React mounts. If
- * any required env var is missing this throws synchronously, the SPA
- * never boots, and the user sees the static `<noscript>` fallback in
- * `index.html`. That is intentional: a Fabric-embedded app with no
- * usable Rayfin or Fabric config has nothing to render.
+ * Resolves the deployment-specific runtime configuration before creating
+ * the client and the Fabric auth broker.
  *
  * Required vars:
  * - `VITE_RAYFIN_API_URL` — Rayfin API base URL (e.g. `http://localhost:5168`)
@@ -39,12 +36,12 @@ export interface IAuthService {
  * - `VITE_FABRIC_ITEM_ID` — Fabric item ID
  * - `VITE_FABRIC_PORTAL_URL` — Fabric portal base URL
  */
-export function bootstrapAuth(): IAuthService {
-    const client = getRayfinClient();
+export async function bootstrapAuth(): Promise<IAuthService> {
+    const client = await initializeRayfinClient();
 
-    const workspaceId = import.meta.env.VITE_FABRIC_WORKSPACE_ID;
-    const projectId = import.meta.env.VITE_FABRIC_ITEM_ID;
-    const fabricPortalUrl = import.meta.env.VITE_FABRIC_PORTAL_URL;
+    const workspaceId = client.runtimeConfig?.workspaceId;
+    const projectId = client.runtimeConfig?.itemId;
+    const fabricPortalUrl = client.runtimeConfig?.portalUrl;
 
     if (
         !workspaceId ||
